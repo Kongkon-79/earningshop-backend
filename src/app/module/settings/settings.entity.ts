@@ -1,0 +1,54 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+
+export const SETTINGS_KEY = 'global';
+
+/**
+ * Single platform-wide settings document (key = "global").
+ * Super admin edits these from the admin dashboard.
+ */
+@Schema({ timestamps: true })
+export class AppSetting {
+  @Prop({ required: true, unique: true, default: SETTINGS_KEY })
+  key!: string;
+
+  /** % charged on every withdrawal and on wallet/token use in an order. */
+  @Prop({ default: 7, min: 0, max: 100 })
+  serviceChargeRate!: number;
+
+  /** % deducted when a member withdraws TOKEN balance (super admin sets). */
+  @Prop({ default: 7, min: 0, max: 100 })
+  tokenWithdrawChargeRate!: number;
+
+  /** % of product price credited to a permanent member after delivery. */
+  @Prop({ default: 2, min: 0, max: 100 })
+  purchaseRewardRate!: number;
+
+  /** Minimum withdrawal amount in BDT. */
+  @Prop({ default: 0, min: 0 })
+  minWithdrawal!: number;
+
+  /** Dashboard notice board. */
+  @Prop({ trim: true, default: '' })
+  noticeTitle!: string;
+
+  @Prop({ trim: true, default: '' })
+  noticeText!: string;
+
+  @Prop({ default: false })
+  noticeActive!: boolean;
+
+  /**
+   * Receiving numbers for mobile payments (product orders and packages).
+   * Super admin only. Empty = that method is hidden at checkout.
+   */
+  @Prop({ trim: true, default: '' })
+  bkashNumber!: string;
+
+  @Prop({ trim: true, default: '' })
+  nagadNumber!: string;
+
+  @Prop({ trim: true, default: '' })
+  rocketNumber!: string;
+}
+
+export const AppSettingSchema = SchemaFactory.createForClass(AppSetting);
