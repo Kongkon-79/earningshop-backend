@@ -14,6 +14,7 @@ import buildWhereConditions from '../../helpers/buildWhereConditions';
 import paginationHelper, { IOptions } from '../../helpers/pagenation';
 import sendMailer from '../../helpers/sendMailer';
 import { orderConfirmedEmail } from '../../helpers/email-templates';
+import { requirePermanentMember } from '../../helpers/membership';
 import { Product } from '../product/entities/product.entity';
 import { SettingsService } from '../settings/settings.service';
 import { User } from '../user/entities/user.entity';
@@ -66,6 +67,10 @@ export class OrderService {
       throw new ForbiddenException('Active user account required');
     }
 
+    if ((usesTokens || (walletAmount && walletAmount > 0)) && userId) {
+      await requirePermanentMember(this.connection, userId);
+    }
+
     if (usesTokens) {
       if (!checkoutId) throw new BadRequestException('Checkout ID is required');
       const previousOrder = await this.orders.findOne({ userId, checkoutId });
@@ -82,7 +87,7 @@ export class OrderService {
       products.map((product) => [product._id.toString(), product]),
     );
     let totalPrice = 0;
-    let tokensSpent = 0;
+    const tokensSpent = 0;
     const rewardTokens = 0;
 
     const orderItems = items.map(({ productId, quantity }) => {
@@ -99,30 +104,23 @@ export class OrderService {
       }
 
       totalPrice += unitPrice * quantity;
-      if (usesTokens) {
-        const tokenPrice = product.tokenPrice;
-        if (
-          tokenPrice == null ||
-          !Number.isSafeInteger(tokenPrice) ||
-          tokenPrice < 1
-        ) {
-          throw new BadRequestException(
-            'Product is not available for token checkout',
-          );
-        }
-        tokensSpent += tokenPrice * quantity;
-      }
       // Purchase reward is now a % of price credited on delivery
       // (see deliverOrder) instead of fixed per-product reward tokens.
+
+      const unitRewardTokens =
+        product.rewardTokens != null &&
+        Number.isFinite(product.rewardTokens) &&
+        product.rewardTokens > 0
+          ? round2(product.rewardTokens)
+          : 0;
 
       return {
         productId: product._id,
         name: product.name,
         quantity,
         unitPrice,
-        unitTokenPrice: usesTokens
-          ? (product.tokenPrice ?? undefined)
-          : undefined,
+        unitTokenPrice: undefined,
+        unitRewardTokens,
       };
     });
     if (
@@ -134,52 +132,41 @@ export class OrderService {
       throw new BadRequestException('Invalid order total');
     }
 
-    if (!usesTokens && !deliveryZone) {
+    if (!deliveryZone) {
       throw new BadRequestException('Delivery zone is required');
     }
-    const deliveryCharge =
-      !usesTokens && deliveryZone ? this.deliveryCharge(deliveryZone) : 0;
+    const deliveryCharge = this.deliveryCharge(deliveryZone);
+    const grandTotal = round2(totalPrice + deliveryCharge);
     const order = {
       ...customer,
       userId: userId ?? null,
       items: orderItems,
-      totalPrice: usesTokens
-        ? 0
-        : Math.round((totalPrice + deliveryCharge) * 100) / 100,
+      totalPrice: grandTotal,
       deliveryZone,
       deliveryCharge,
       tokensSpent,
       rewardTokens,
       paymentMethod,
-      paymentStatus: usesTokens ? 'verified' : 'pending',
+      paymentStatus: 'pending',
     };
 
+    if ((usesTokens || (walletAmount && walletAmount > 0)) && userId) {
+      await requirePermanentMember(this.connection, userId);
+    }
+
     if (usesTokens) {
-      await this.orders.init();
-      return this.connection.transaction(async (session) => {
-        const previousOrder = await this.orders
-          .findOne({ userId, checkoutId })
-          .session(session);
-        if (previousOrder) return previousOrder;
-
-        const result = await this.users.updateOne(
-          {
-            _id: userId,
-            role: 'user',
-            status: 'active',
-            tokenBalance: { $gte: tokensSpent },
-          },
-          { $inc: { tokenBalance: -tokensSpent } },
-          { session },
-        );
-        if (!result.matchedCount)
-          throw new ConflictException('Insufficient token balance');
-
-        const [created] = await this.orders.create([{ ...order, checkoutId }], {
-          session,
-        });
-        return created;
-      });
+      const { serviceChargeRate: rate } = await this.settings.get();
+      if (rate >= 100) {
+        throw new BadRequestException('Wallet payment is disabled');
+      }
+      const requiredToken = round2((grandTotal * 100) / (100 - rate));
+      return this.createWalletOrder(
+        order,
+        requiredToken,
+        userId!,
+        {},
+        checkoutId,
+      );
     }
 
     if (walletAmount && walletAmount > 0) {
@@ -230,6 +217,7 @@ export class OrderService {
     requested: number,
     userId: string,
     payment: { senderPhone?: string; transactionId?: string },
+    checkoutId?: string,
   ) {
     const { serviceChargeRate: rate } = await this.settings.get();
     if (rate >= 100) {
@@ -250,6 +238,12 @@ export class OrderService {
     await this.incomes.init();
     try {
       return await this.connection.transaction(async (session) => {
+        if (checkoutId) {
+          const previousOrder = await this.orders
+            .findOne({ userId, checkoutId })
+            .session(session);
+          if (previousOrder) return previousOrder;
+        }
         // Serialize wallet use for this user.
         const lock = await this.users.updateOne(
           { _id: userId, role: 'user', status: 'active' },
@@ -269,6 +263,7 @@ export class OrderService {
           [
             {
               ...order,
+              ...(checkoutId ? { checkoutId } : {}),
               ...(payment.transactionId ? payment : {}),
               totalPrice,
               walletAmountUsed: used,
@@ -336,9 +331,10 @@ export class OrderService {
   }
 
   async getTokenBalance(userId: string) {
-    const user = await this.users.findById(userId).select('+tokenBalance');
+    const user = await this.users.exists({ _id: userId });
     if (!user) throw new NotFoundException('User not found');
-    return { tokenBalance: user.tokenBalance ?? 0 };
+    const { tokenBalance } = await this.wallet.getBalance(userId);
+    return { tokenBalance };
   }
 
   async getOrders(options: IOptions, status?: string, userId?: string) {
@@ -462,11 +458,16 @@ export class OrderService {
           );
         if (isMember) {
           const { purchaseRewardRate } = await this.settings.get(session);
-          const goods = order.items.reduce(
-            (sum, item) => sum + item.unitPrice * item.quantity,
-            0,
+          const reward = round2(
+            order.items.reduce((sum, item) => {
+              const perUnit = item.unitRewardTokens ?? 0;
+              if (perUnit > 0) return sum + perUnit * item.quantity;
+              return (
+                sum +
+                (item.unitPrice * item.quantity * purchaseRewardRate) / 100
+              );
+            }, 0),
           );
-          const reward = round2((goods * purchaseRewardRate) / 100);
           if (reward > 0) {
             await this.incomes.create(
               [
@@ -475,7 +476,7 @@ export class OrderService {
                   type: 'purchase_reward',
                   amount: reward,
                   sourceId: order._id,
-                  note: `${purchaseRewardRate}% purchase reward`,
+                  note: 'Shopping token reward',
                 },
               ],
               { session },
@@ -502,7 +503,7 @@ export class OrderService {
       );
       if (!order) throw new ConflictException('Order cannot be cancelled');
 
-      if (order.paymentMethod === 'token') {
+      if (order.paymentMethod === 'token' && (order.tokensSpent ?? 0) > 0) {
         const result = await this.users.updateOne(
           { _id: order.userId },
           { $inc: { tokenBalance: order.tokensSpent } },
@@ -527,6 +528,10 @@ export class OrderService {
           ],
           { session },
         );
+        if (order.paymentMethod === 'token') {
+          order.paymentStatus = 'refunded';
+          await order.save({ session });
+        }
       }
       return order;
     });

@@ -47,9 +47,9 @@ export class CreateProductDto {
     typeof value === 'string' && value.trim() !== '' ? Number(value) : value,
   )
   @IsOptional()
-  @IsInt()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  @Max(Number.MAX_SAFE_INTEGER)
+  @Max(10_000_000)
   rewardTokens?: number;
 
   @ApiPropertyOptional({ example: 200, nullable: true, type: Number })

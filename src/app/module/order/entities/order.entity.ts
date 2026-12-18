@@ -27,6 +27,10 @@ class OrderItem {
 
   @Prop()
   unitTokenPrice?: number;
+
+  /** Admin-configured shopping token reward per unit (BDT). */
+  @Prop({ default: 0, min: 0 })
+  unitRewardTokens?: number;
 }
 
 const OrderItemSchema = SchemaFactory.createForClass(OrderItem);

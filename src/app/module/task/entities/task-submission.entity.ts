@@ -1,7 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Schema as MongoSchema, Types } from 'mongoose';
 import { User } from '../../user/entities/user.entity';
-import { Task } from './task.entity';
+import { Task, TASK_KINDS, type TaskKind } from './task.entity';
 
 @Schema({ timestamps: true })
 export class TaskSubmission {
@@ -14,13 +14,24 @@ export class TaskSubmission {
   @Prop({ required: true })
   taskTitle!: string;
 
+  @Prop({ type: String, enum: TASK_KINDS, default: 'task' })
+  kind!: TaskKind;
+
   @Prop({ required: true })
   reward?: number;
+
+  /** Withdraw amount claimed by the member for permanent work (`kind: 'work'`). */
+  @Prop({ min: 0 })
+  claimedAmount?: number;
+
+  /** Verified amount credited by admin on approval. */
+  @Prop({ min: 0 })
+  approvedAmount?: number;
 
   @Prop()
   imageUrl?: string;
 
-  /** Optional wallet address / account the member used for the work. */
+  /** Optional wallet address / account / profile link the member used for the work. */
   @Prop({ trim: true, maxlength: 200 })
   walletAddress?: string;
 
@@ -43,5 +54,10 @@ export class TaskSubmission {
 
 export const TaskSubmissionSchema =
   SchemaFactory.createForClass(TaskSubmission);
-TaskSubmissionSchema.index({ taskId: 1, userId: 1 }, { unique: true });
+// Regular tasks allow 1 submission per user; permanent works allow multiple withdraw submissions.
+TaskSubmissionSchema.index(
+  { taskId: 1, userId: 1 },
+  { unique: true, partialFilterExpression: { kind: 'task' } },
+);
+TaskSubmissionSchema.index({ kind: 1, status: 1, createdAt: -1, _id: -1 });
 TaskSubmissionSchema.index({ status: 1, createdAt: -1, _id: -1 });

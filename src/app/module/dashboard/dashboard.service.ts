@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Order } from '../order/entities/order.entity';
+import { OtherWorkSubmission } from '../other-work/other-work.entity';
 import { PackagePurchase } from '../package/entities/package-purchase.entity';
+import { ResellSubmission } from '../reselling/reselling.entity';
 import { TaskSubmission } from '../task/entities/task-submission.entity';
 import { WalletTransaction } from '../task/entities/wallet-transaction.entity';
 import { User } from '../user/entities/user.entity';
@@ -20,6 +22,10 @@ export class DashboardService {
     @InjectModel(User.name) private readonly users: Model<User>,
     @InjectModel(TaskSubmission.name)
     private readonly submissions: Model<TaskSubmission>,
+    @InjectModel(OtherWorkSubmission.name)
+    private readonly otherWorks: Model<OtherWorkSubmission>,
+    @InjectModel(ResellSubmission.name)
+    private readonly resells: Model<ResellSubmission>,
     @InjectModel(PackagePurchase.name)
     private readonly purchases: Model<PackagePurchase>,
     @InjectModel(Order.name) private readonly orders: Model<Order>,
@@ -40,12 +46,16 @@ export class DashboardService {
     const [
       totalUsers,
       pendingSubmissions,
+      pendingOtherWork,
+      pendingReselling,
       pendingPackagePurchases,
       pendingOrders,
       pendingWithdrawals,
     ] = await Promise.all([
       this.users.countDocuments({ role: 'user' }),
       this.submissions.countDocuments({ status: 'pending' }),
+      this.otherWorks.countDocuments({ status: 'pending' }),
+      this.resells.countDocuments({ status: 'pending' }),
       this.purchases.countDocuments({ status: 'pending' }),
       this.orders.countDocuments({ orderStatus: 'pending' }),
       this.withdrawals.countDocuments({ status: 'pending' }),
@@ -53,6 +63,8 @@ export class DashboardService {
     return {
       totalUsers,
       pendingSubmissions,
+      pendingOtherWork,
+      pendingReselling,
       pendingPackagePurchases,
       pendingOrders,
       pendingWithdrawals,

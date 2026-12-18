@@ -28,6 +28,11 @@ import pick from '../../helpers/pick';
 import AuthGuard from '../../middlewares/auth.guard';
 import { AdminPermissionService } from '../admin-permission/admin-permission.service';
 import { RejectTaskSubmissionDto } from './dto/reject-task-submission.dto';
+import {
+  ApproveTaskSubmissionDto,
+  ResubmitTaskDto,
+  SubmitTaskDto,
+} from './dto/submit-task.dto';
 import { TaskSubmissionService } from './task-submission.service';
 
 @ApiTags('Task Submissions')
@@ -38,20 +43,28 @@ export class TaskSubmissionController {
     private readonly permissions: AdminPermissionService,
   ) {}
 
+  private readSearchParams(query: Request['query']) {
+    const params = pick(query, ['searchTerm', 'status']);
+    if (!params.searchTerm && typeof query.searchTram === 'string') {
+      params.searchTerm = query.searchTram;
+    }
+    return params;
+  }
+
   @Get('available')
   @ApiOperation({ summary: 'Available tasks' })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'sortBy', required: false, type: String })
   @ApiQuery({ name: 'sortOrder', required: false, type: String })
-  @ApiQuery({ name: 'searchTram', required: false, type: String })
+  @ApiQuery({ name: 'searchTerm', required: false, type: String })
   @ApiQuery({ name: 'status', required: false, type: String })
   @ApiQuery({ name: 'kind', required: false, enum: ['task', 'work'] })
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('user'))
   @HttpCode(HttpStatus.OK)
   async getAvailableTasks(@Req() req: Request) {
-    const params = pick(req.query, ['searchTram', 'status']);
+    const params = this.readSearchParams(req.query);
     const options = pick(req.query, ['page', 'limit', 'sortBy', 'sortOrder']);
     const result = await this.submissions.availableTasks(
       params,
@@ -67,7 +80,7 @@ export class TaskSubmissionController {
   }
 
   @Post(':id/submissions')
-  @ApiOperation({ summary: 'Submit a task' })
+  @ApiOperation({ summary: 'Submit a task or permanent work withdraw proof' })
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('user'))
   @ApiConsumes('multipart/form-data')
@@ -78,6 +91,8 @@ export class TaskSubmissionController {
       properties: {
         image: { type: 'string', format: 'binary' },
         walletAddress: { type: 'string', example: '01700000000' },
+        claimedAmount: { type: 'number', example: 500 },
+        note: { type: 'string', example: 'বিকাশে টাকা তুলেছি' },
       },
     },
   })
@@ -88,14 +103,9 @@ export class TaskSubmissionController {
     @Req() req: Request,
     @UploadedFile()
     image: Express.Multer.File,
-    @Body('walletAddress') walletAddress?: string,
+    @Body() dto?: SubmitTaskDto,
   ) {
-    const result = await this.submissions.submit(
-      id,
-      req.user!.id,
-      image,
-      typeof walletAddress === 'string' ? walletAddress : undefined,
-    );
+    const result = await this.submissions.submit(id, req.user!.id, image, dto);
     return { message: 'Task submitted successfully', data: result };
   }
 
@@ -103,11 +113,12 @@ export class TaskSubmissionController {
   @ApiOperation({ summary: 'Get all submissions' })
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin', 'superadmin'))
-  @ApiQuery({ name: 'searchTram', required: false, type: String })
+  @ApiQuery({ name: 'searchTerm', required: false, type: String })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'sortBy', required: false, type: String })
   @ApiQuery({ name: 'sortOrder', required: false, type: String })
+  @ApiQuery({ name: 'kind', required: false, enum: ['task', 'work'] })
   @ApiQuery({
     name: 'status',
     required: false,
@@ -119,9 +130,9 @@ export class TaskSubmissionController {
       req.user!.id,
       'submissions.manage',
     );
-    const params = pick(req.query, ['searchTram', 'status']);
+    const params = this.readSearchParams(req.query);
     const options = pick(req.query, ['page', 'limit', 'sortBy', 'sortOrder']);
-    const result = await this.submissions.list(params, options);
+    const result = await this.submissions.list(params, options, req.query.kind);
     return {
       message: 'Submissions retrieved successfully',
       meta: result.meta,
@@ -131,11 +142,12 @@ export class TaskSubmissionController {
 
   @Get('submissions/me')
   @ApiOperation({ summary: 'Get My submissions' })
-  @ApiQuery({ name: 'searchTram', required: false, type: String })
+  @ApiQuery({ name: 'searchTerm', required: false, type: String })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'sortBy', required: false, type: String })
   @ApiQuery({ name: 'sortOrder', required: false, type: String })
+  @ApiQuery({ name: 'kind', required: false, enum: ['task', 'work'] })
   @ApiQuery({
     name: 'status',
     required: false,
@@ -145,12 +157,13 @@ export class TaskSubmissionController {
   @UseGuards(AuthGuard('user'))
   @HttpCode(HttpStatus.OK)
   async mySubmissonList(@Req() req: Request) {
-    const params = pick(req.query, ['searchTram', 'status']);
+    const params = this.readSearchParams(req.query);
     const options = pick(req.query, ['page', 'limit', 'sortBy', 'sortOrder']);
     const result = await this.submissions.mySubmissonList(
       params,
       options,
       req.user!.id,
+      req.query.kind,
     );
     return {
       message: 'My submissions retrieved successfully',
@@ -181,12 +194,21 @@ export class TaskSubmissionController {
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin', 'superadmin'))
   @HttpCode(HttpStatus.OK)
-  async approveTask(@Param('id') id: string, @Req() req: Request) {
+  async approveTask(
+    @Param('id') id: string,
+    @Req() req: Request,
+    @Body() dto?: ApproveTaskSubmissionDto,
+  ) {
     await this.permissions.requirePermission(
       req.user!.id,
       'submissions.manage',
     );
-    const result = await this.submissions.approve(id, req.user!.id);
+    const result = await this.submissions.approve(
+      id,
+      req.user!.id,
+      dto,
+      req.user!.role,
+    );
     return { message: 'Submission approved successfully', data: result };
   }
 
@@ -240,7 +262,11 @@ export class TaskSubmissionController {
     schema: {
       type: 'object',
       required: ['image'],
-      properties: { image: { type: 'string', format: 'binary' } },
+      properties: {
+        image: { type: 'string', format: 'binary' },
+        claimedAmount: { type: 'number', example: 500 },
+        note: { type: 'string', example: 'নতুন স্ক্রিনশট দিয়েছি' },
+      },
     },
   })
   @UseInterceptors(FileInterceptor('image', fileUpload.uploadConfig))
@@ -248,8 +274,14 @@ export class TaskSubmissionController {
     @Param('id') id: string,
     @Req() req: Request,
     @UploadedFile() image: Express.Multer.File,
+    @Body() dto?: ResubmitTaskDto,
   ) {
-    const result = await this.submissions.resubmit(id, req.user!.id, image);
+    const result = await this.submissions.resubmit(
+      id,
+      req.user!.id,
+      image,
+      dto,
+    );
     return { message: 'Task resubmitted successfully', data: result };
   }
 }

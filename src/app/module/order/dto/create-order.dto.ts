@@ -68,17 +68,13 @@ export class CreateOrderDto {
   @IsNotEmpty()
   deliveryAddress!: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     enum: DELIVERY_ZONES,
     example: 'inside_dhaka',
-    description: 'Required for mobile payments and cash on delivery',
+    description: 'Required for all orders including token orders',
   })
-  @ValidateIf(
-    (order: CreateOrderDto) =>
-      order.paymentMethod !== 'token' || order.deliveryZone !== undefined,
-  )
   @IsIn(DELIVERY_ZONES)
-  deliveryZone?: DeliveryZone;
+  deliveryZone!: DeliveryZone;
 
   @ApiProperty({ enum: ORDER_PAYMENT_METHODS, example: 'bkash' })
   @IsIn(ORDER_PAYMENT_METHODS)

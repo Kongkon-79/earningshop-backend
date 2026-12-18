@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { fileUpload } from '../../helpers/fileUploder';
@@ -18,6 +19,7 @@ import {
 } from './entities/task.entity';
 import { TaskSubmission } from './entities/task-submission.entity';
 import { WalletTransaction } from './entities/wallet-transaction.entity';
+import { IncomeEntry } from '../wallet/income-entry.entity';
 import { IFilterParams } from 'src/app/helpers/pick';
 import { requirePermanentMember } from '../../helpers/membership';
 import {
@@ -27,12 +29,21 @@ import {
   Model,
   Types,
 } from 'mongoose';
+import {
+  ApproveTaskSubmissionDto,
+  ResubmitTaskDto,
+  SubmitTaskDto,
+} from './dto/submit-task.dto';
 
 const submissionFields =
-  'taskId userId taskTitle reward imageUrl walletAddress status note reviewedBy reviewedAt createdAt updatedAt __v';
+  'taskId userId taskTitle kind reward claimedAmount approvedAmount imageUrl walletAddress status note reviewedBy reviewedAt createdAt updatedAt __v';
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
 
 @Injectable()
-export class TaskSubmissionService {
+export class TaskSubmissionService implements OnModuleInit {
+  private indexesSynced = false;
+
   constructor(
     @InjectModel(Task.name) private readonly tasks: Model<Task>,
     @InjectModel(User.name) private readonly users: Model<User>,
@@ -40,8 +51,32 @@ export class TaskSubmissionService {
     private readonly submissions: Model<TaskSubmission>,
     @InjectModel(WalletTransaction.name)
     private readonly walletTransactions: Model<WalletTransaction>,
+    @InjectModel(IncomeEntry.name)
+    private readonly incomes: Model<IncomeEntry>,
     @InjectConnection() private readonly connection: Connection,
   ) {}
+
+  async onModuleInit() {
+    await this.ensureIndexes();
+  }
+
+  private async ensureIndexes() {
+    if (this.indexesSynced) return;
+    try {
+      const indexes = await this.submissions.collection.indexes();
+      const legacy = indexes.find(
+        (idx) =>
+          idx.name === 'taskId_1_userId_1' && !idx.partialFilterExpression,
+      );
+      if (legacy) {
+        await this.submissions.collection.dropIndex('taskId_1_userId_1');
+      }
+      await this.submissions.syncIndexes();
+      this.indexesSynced = true;
+    } catch {
+      // Collection may not exist yet; init() will create indexes when first written.
+    }
+  }
 
   async availableTasks(
     params: IFilterParams,
@@ -52,11 +87,16 @@ export class TaskSubmissionService {
     // Client: only members with an active package get tasks.
     await requirePermanentMember(this.connection, userId);
     const { page, skip, limit, sortBy, sortOrder } = paginationHelper(options);
-    const submittedTaskIds = await this.submissions.distinct('taskId', {
-      userId,
-    });
-    const whereConditions = buildWhereConditions(params, ['status'], {
-      _id: { $nin: submittedTaskIds },
+    const isPermanentWork = kind === 'work';
+    // Permanent work stays available so members can submit withdraw screenshots multiple times.
+    const submittedTaskIds = isPermanentWork
+      ? []
+      : await this.submissions.distinct('taskId', {
+          userId,
+          ...kindFilter('task'),
+        });
+    const whereConditions = buildWhereConditions(params, ['title', 'status'], {
+      ...(submittedTaskIds.length ? { _id: { $nin: submittedTaskIds } } : {}),
       status: 'active',
       archivedAt: { $exists: false },
       ...kindFilter(kind),
@@ -78,7 +118,7 @@ export class TaskSubmissionService {
     taskId: string,
     userId: string,
     proof: Express.Multer.File,
-    walletAddress?: string,
+    dto?: SubmitTaskDto,
   ) {
     const user = await this.users.exists({
       _id: userId,
@@ -89,21 +129,48 @@ export class TaskSubmissionService {
       throw new ForbiddenException('Active user account required');
     }
     await requirePermanentMember(this.connection, userId);
+    await this.ensureIndexes();
 
     const task = await this.tasks.findById(taskId);
     if (!task) throw new NotFoundException('Available task not found');
+    const taskKind = task.kind === 'work' ? 'work' : 'task';
+    const isPermanentWork = taskKind === 'work';
+
     // Fail early, before uploading the proof; reserveSlot re-checks atomically.
     if (task.quantity && (task.usedSlots ?? 0) >= task.quantity) {
       throw new ConflictException('This task is full');
     }
 
     await this.submissions.init();
-    if (await this.submissions.exists({ taskId: task._id, userId })) {
+    if (
+      !isPermanentWork &&
+      (await this.submissions.exists({
+        taskId: task._id,
+        userId,
+        ...kindFilter('task'),
+      }))
+    ) {
       throw new ConflictException('Task already submitted');
     }
 
-    const reward = task.reward;
-    if (!Number.isFinite(reward) || reward < 0) {
+    let reward = task.reward;
+    let claimedAmount: number | undefined;
+    if (isPermanentWork) {
+      const requested = dto?.claimedAmount;
+      if (requested !== undefined) {
+        if (!Number.isFinite(requested) || requested <= 0) {
+          throw new BadRequestException('Invalid withdraw amount');
+        }
+        claimedAmount = round2(requested);
+        reward = claimedAmount;
+      } else {
+        // Customer may submit only the screenshot; superadmin sets exact amount on approval.
+        reward =
+          Number.isFinite(task.reward) && task.reward > 0
+            ? round2(task.reward)
+            : 0;
+      }
+    } else if (!Number.isFinite(reward) || reward < 0) {
       throw new BadRequestException('Invalid task reward');
     }
 
@@ -116,12 +183,15 @@ export class TaskSubmissionService {
       submission = await this.submissions.create({
         taskId: task._id,
         taskTitle: task.title,
+        kind: taskKind,
         userId,
         reward,
+        ...(claimedAmount !== undefined ? { claimedAmount } : {}),
         imageUrl: image.url,
-        ...(walletAddress?.trim()
-          ? { walletAddress: walletAddress.trim().slice(0, 200) }
+        ...(dto?.walletAddress?.trim()
+          ? { walletAddress: dto.walletAddress.trim().slice(0, 200) }
           : {}),
+        ...(dto?.note?.trim() ? { note: dto.note.trim().slice(0, 500) } : {}),
       });
     } catch (error) {
       await this.releaseSlot(task._id);
@@ -131,22 +201,30 @@ export class TaskSubmissionService {
     return {
       id: submission.id,
       taskId: submission.taskId,
+      kind: submission.kind,
       status: submission.status,
       reward,
+      claimedAmount: submission.claimedAmount,
       imageUrl: submission.imageUrl,
     };
   }
 
-  async list(params: IFilterParams, options: IOptions) {
+  async list(params: IFilterParams, options: IOptions, kind?: unknown) {
     const { page, skip, limit, sortBy, sortOrder } = paginationHelper(options);
 
-    const whereConditions = buildWhereConditions(params, ['status']);
+    const whereConditions = buildWhereConditions(
+      params,
+      ['taskTitle', 'status'],
+      {
+        ...kindFilter(kind),
+      },
+    );
     const [data, total] = await Promise.all([
       this.submissions
         .find(whereConditions)
         .select(submissionFields)
-        .populate('userId', 'fullName')
-        .populate('taskId', 'title reward')
+        .populate('userId', 'fullName email phoneNumber')
+        .populate('taskId', 'title reward kind walletNumber')
         .sort({ [sortBy]: sortOrder })
         .skip(skip)
         .limit(limit),
@@ -162,18 +240,24 @@ export class TaskSubmissionService {
     params: IFilterParams,
     options: IOptions,
     userId: string,
+    kind?: unknown,
   ) {
     const { page, skip, limit, sortBy, sortOrder } = paginationHelper(options);
 
-    const whereConditions = buildWhereConditions(params, ['status'], {
-      userId,
-    });
+    const whereConditions = buildWhereConditions(
+      params,
+      ['taskTitle', 'status'],
+      {
+        userId,
+        ...kindFilter(kind),
+      },
+    );
     const [data, total] = await Promise.all([
       this.submissions
         .find(whereConditions)
         .select(submissionFields)
-        .populate('userId', 'fullName')
-        .populate('taskId', 'title reward')
+        .populate('userId', 'fullName email phoneNumber')
+        .populate('taskId', 'title reward kind walletNumber')
         .sort({ [sortBy]: sortOrder })
         .skip(skip)
         .limit(limit),
@@ -190,41 +274,109 @@ export class TaskSubmissionService {
     const submission = await this.submissions
       .findById(id)
       .select(submissionFields)
-      .populate('userId', 'fullName')
-      .populate('taskId', 'title reward');
+      .populate('userId', 'fullName email phoneNumber')
+      .populate('taskId', 'title reward kind walletNumber');
 
     if (!submission) throw new NotFoundException('Submission not found');
 
     return submission;
   }
 
-  async approve(id: string, adminId: string) {
+  async approve(
+    id: string,
+    adminId: string,
+    dto?: ApproveTaskSubmissionDto,
+    approverRole?: string,
+  ) {
     await this.walletTransactions.init();
+    await this.incomes.init();
 
     return this.connection.transaction(async (session) => {
-      const submission = await this.reviewPending(
-        id,
-        adminId,
-        'approved',
-        session,
-      );
+      const pending = await this.submissions
+        .findOne({ _id: id, status: 'pending' })
+        .select(submissionFields)
+        .session(session);
+      if (!pending) throw new ConflictException('Submission is not pending');
 
-      const reward = submission.reward;
-      if (reward === undefined) {
+      if (
+        pending.kind === 'work' &&
+        approverRole &&
+        approverRole !== 'superadmin'
+      ) {
+        throw new ForbiddenException(
+          'Only the super admin can add permanent work withdraw balance',
+        );
+      }
+
+      const requested = dto?.amount;
+      let finalReward: number | undefined;
+      if (requested !== undefined) {
+        if (!Number.isFinite(requested) || requested <= 0) {
+          throw new BadRequestException(
+            'Approved amount must be greater than 0',
+          );
+        }
+        finalReward = round2(requested);
+      } else {
+        finalReward =
+          pending.kind === 'work'
+            ? (pending.claimedAmount ?? pending.reward)
+            : pending.reward;
+      }
+
+      if (
+        finalReward === undefined ||
+        !Number.isFinite(finalReward) ||
+        (pending.kind === 'work' ? finalReward <= 0 : finalReward < 0)
+      ) {
         throw new BadRequestException('Submission reward is missing');
       }
 
-      // Save approval and reward together.
-      await this.walletTransactions.create(
-        [
+      const submission = await this.submissions
+        .findOneAndUpdate(
+          { _id: id, status: 'pending' },
           {
-            userId: submission.userId,
-            submissionId: submission._id,
-            amount: reward,
+            $set: {
+              status: 'approved',
+              reward: finalReward,
+              approvedAmount: finalReward,
+              ...(dto?.note?.trim() ? { note: dto.note.trim() } : {}),
+              reviewedBy: adminId,
+              reviewedAt: new Date(),
+            },
           },
-        ],
-        { session },
-      );
+          { new: true, session },
+        )
+        .select(submissionFields);
+      if (!submission) throw new ConflictException('Submission is not pending');
+
+      // Permanent work withdraw credits user's "other balance" (other_work_income);
+      // regular tasks credit task_reward.
+      if (pending.kind === 'work') {
+        await this.incomes.create(
+          [
+            {
+              userId: submission.userId,
+              type: 'other_work_income',
+              amount: finalReward,
+              sourceId: submission._id,
+              note: `Permanent work withdraw: ${submission.taskTitle}`,
+            },
+          ],
+          { session },
+        );
+      } else {
+        await this.walletTransactions.create(
+          [
+            {
+              userId: submission.userId,
+              submissionId: submission._id,
+              amount: finalReward,
+            },
+          ],
+          { session },
+        );
+      }
       return submission;
     });
   }
@@ -280,7 +432,12 @@ export class TaskSubmissionService {
     );
   }
 
-  async resubmit(id: string, userId: string, image: Express.Multer.File) {
+  async resubmit(
+    id: string,
+    userId: string,
+    image: Express.Multer.File,
+    dto?: ResubmitTaskDto,
+  ) {
     const user = await this.users.exists({
       _id: userId,
       role: 'user',
@@ -292,7 +449,7 @@ export class TaskSubmissionService {
     const filter = { _id: id, userId, status: 'rejected' };
     const submission = await this.submissions
       .findOne(filter)
-      .select('taskId reward');
+      .select('taskId kind reward claimedAmount');
     if (!submission)
       throw new NotFoundException('Rejected submission not found');
 
@@ -303,11 +460,23 @@ export class TaskSubmissionService {
         archivedAt: { $exists: false },
         ...openNowFilter(),
       })
-      .select('reward');
+      .select('reward kind');
     if (!task) throw new NotFoundException('Available task not found');
 
-    const reward = submission.reward ?? task.reward;
-    if (!Number.isFinite(reward) || reward < 0) {
+    const isPermanentWork = submission.kind === 'work' || task.kind === 'work';
+    let reward = submission.reward ?? task.reward;
+    let claimedAmount = submission.claimedAmount;
+    if (isPermanentWork && dto?.claimedAmount !== undefined) {
+      if (!Number.isFinite(dto.claimedAmount) || dto.claimedAmount <= 0) {
+        throw new BadRequestException('Invalid withdraw amount');
+      }
+      claimedAmount = round2(dto.claimedAmount);
+      reward = claimedAmount;
+    }
+    if (
+      !Number.isFinite(reward) ||
+      (isPermanentWork ? reward <= 0 : reward < 0)
+    ) {
       throw new BadRequestException('Invalid task reward');
     }
 
@@ -318,8 +487,21 @@ export class TaskSubmissionService {
       .findOneAndUpdate(
         filter,
         {
-          $set: { status: 'pending', imageUrl: url, reward },
-          $unset: { note: '', reviewedBy: '', reviewedAt: '' },
+          $set: {
+            status: 'pending',
+            imageUrl: url,
+            reward,
+            ...(claimedAmount !== undefined ? { claimedAmount } : {}),
+            ...(dto?.note?.trim()
+              ? { note: dto.note.trim().slice(0, 500) }
+              : {}),
+          },
+          $unset: {
+            ...(dto?.note?.trim() ? {} : { note: '' }),
+            approvedAmount: '',
+            reviewedBy: '',
+            reviewedAt: '',
+          },
         },
         { new: true },
       )
