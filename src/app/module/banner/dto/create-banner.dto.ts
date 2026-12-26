@@ -1,5 +1,9 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString } from 'class-validator';
+import {
+  BANNER_PLACEMENTS,
+  type BannerPlacement,
+} from '../entities/banner.entity';
 
 export class CreateBannerDto {
   @ApiPropertyOptional({ type: 'string', format: 'binary' })
@@ -18,4 +22,13 @@ export class CreateBannerDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @ApiPropertyOptional({
+    enum: BANNER_PLACEMENTS,
+    default: 'dashboard',
+    description: 'home = website homepage, dashboard = member dashboard',
+  })
+  @IsOptional()
+  @IsIn(BANNER_PLACEMENTS)
+  placement?: BannerPlacement;
 }

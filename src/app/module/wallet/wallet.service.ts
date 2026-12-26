@@ -88,7 +88,14 @@ export class WalletService {
       total: number;
       token: number;
     }>([
-      { $match: { ...filter, status: { $in: ['pending', 'paid'] } } },
+      {
+        $match: {
+          ...filter,
+          status: { $in: ['pending', 'paid'] },
+          // কাজ payouts are paid from the work income itself, not the wallet.
+          source: { $ne: 'work' },
+        },
+      },
       {
         $group: {
           _id: '$status',
@@ -179,8 +186,12 @@ export class WalletService {
       purchaseReward +
       adjustmentCredit;
 
+    // Client: permanent-work (other work) income only adds to the income
+    // boxes and total; the super admin pays it out directly with no service
+    // charge, so it is never withdrawable from the wallet.
     const balanceMinor =
-      totalIncome +
+      totalIncome -
+      otherWorkIncome +
       orderRefunds -
       orderPayments -
       adjustmentDebit -
@@ -564,13 +575,20 @@ export class WalletService {
         throw new ForbiddenException('Active user account required');
 
       const settings = await this.settings.get(session);
-      if (dto.amount < settings.minWithdrawal) {
+      const source = dto.source ?? 'main';
+      // Token balance has its own minimum (default ৳50), set by admin.
+      const minimum =
+        source === 'token'
+          ? settings.tokenMinWithdrawal
+          : settings.minWithdrawal;
+      if (dto.amount < minimum) {
         throw new BadRequestException(
-          `Minimum withdrawal is ${settings.minWithdrawal} BDT`,
+          source === 'token'
+            ? `Minimum token withdrawal is ${minimum} BDT`
+            : `Minimum withdrawal is ${minimum} BDT`,
         );
       }
 
-      const source = dto.source ?? 'main';
       const wallet = await this.getBalance(userId, session);
       const available =
         source === 'token' ? wallet.tokenBalance : wallet.mainBalance;

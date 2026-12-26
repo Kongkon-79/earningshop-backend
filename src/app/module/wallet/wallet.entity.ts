@@ -14,9 +14,16 @@ export const WITHDRAWAL_METHODS = [
   'mobile_recharge',
 ] as const;
 export type WithdrawalMethod = (typeof WITHDRAWAL_METHODS)[number];
-/** main = all incomes; token = shopping token (2% purchase reward). */
-export const WITHDRAWAL_SOURCES = ['main', 'token'] as const;
+/**
+ * main = all incomes; token = shopping token (2% purchase reward);
+ * work = permanent কাজ payout, created by the system when the super admin
+ * approves a withdraw screenshot (no service charge, paid straight out).
+ */
+export const WITHDRAWAL_SOURCES = ['main', 'token', 'work'] as const;
 export type WithdrawalSource = (typeof WITHDRAWAL_SOURCES)[number];
+/** Sources a member may pick on the withdraw page. */
+export const USER_WITHDRAWAL_SOURCES = ['main', 'token'] as const;
+export type UserWithdrawalSource = (typeof USER_WITHDRAWAL_SOURCES)[number];
 
 @Schema({ timestamps: true })
 export class Withdrawal {

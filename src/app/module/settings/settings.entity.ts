@@ -27,6 +27,10 @@ export class AppSetting {
   @Prop({ default: 0, min: 0 })
   minWithdrawal!: number;
 
+  /** Minimum TOKEN withdrawal in BDT (1 token = ৳1); admin or super admin sets. */
+  @Prop({ default: 50, min: 0 })
+  tokenMinWithdrawal!: number;
+
   /** Dashboard notice board. */
   @Prop({ trim: true, default: '' })
   noticeTitle!: string;

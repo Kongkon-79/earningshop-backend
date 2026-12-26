@@ -12,7 +12,11 @@ import { IFilterParams } from 'src/app/helpers/pick';
 import { User, UserDocument } from '../user/entities/user.entity';
 import { CreateBannerDto } from './dto/create-banner.dto';
 import { UpdateBannerDto } from './dto/update-banner.dto';
-import { Banner, BannerDocument } from './entities/banner.entity';
+import {
+  Banner,
+  BannerDocument,
+  type BannerPlacement,
+} from './entities/banner.entity';
 
 const bannerSearchableFields = ['heading', 'description'];
 
@@ -55,9 +59,29 @@ export class BannerService {
     return result;
   }
 
-  async getAllBanners(params: IFilterParams, options: IOptions) {
+  async getAllBanners(
+    params: IFilterParams,
+    options: IOptions,
+    placement?: Exclude<BannerPlacement, 'both'>,
+  ) {
     const { limit, page, skip, sortBy, sortOrder } = paginationHelper(options);
-    const whereCondition = buildWhereConditions(params, bannerSearchableFields);
+    const searchCondition = buildWhereConditions(
+      params,
+      bannerSearchableFields,
+    );
+    // 'both' shows everywhere; old records without the field are dashboard.
+    const placementCondition =
+      placement === 'home'
+        ? { placement: { $in: ['home', 'both'] } }
+        : placement === 'dashboard'
+          ? {
+              $or: [
+                { placement: { $in: ['dashboard', 'both'] } },
+                { placement: { $exists: false } },
+              ],
+            }
+          : {};
+    const whereCondition = { $and: [searchCondition, placementCondition] };
 
     const [data, total] = await Promise.all([
       this.bannerModel

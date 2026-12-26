@@ -3,6 +3,10 @@ import mongoose, { HydratedDocument, Types } from 'mongoose';
 
 export type BannerDocument = HydratedDocument<Banner>;
 
+/** Where a slide shows. Records saved before this field = 'dashboard'. */
+export const BANNER_PLACEMENTS = ['dashboard', 'home', 'both'] as const;
+export type BannerPlacement = (typeof BANNER_PLACEMENTS)[number];
+
 @Schema({ timestamps: true })
 export class Banner {
   @Prop()
@@ -13,6 +17,9 @@ export class Banner {
 
   @Prop()
   description?: string;
+
+  @Prop({ type: String, enum: BANNER_PLACEMENTS, default: 'dashboard' })
+  placement?: BannerPlacement;
 
   @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true })
   adminId: Types.ObjectId;

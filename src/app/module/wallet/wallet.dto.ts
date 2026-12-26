@@ -12,9 +12,9 @@ import {
 import {
   ADJUSTMENT_TYPES,
   WITHDRAWAL_METHODS,
-  WITHDRAWAL_SOURCES,
+  USER_WITHDRAWAL_SOURCES,
   type AdjustmentType,
-  type WithdrawalSource,
+  type UserWithdrawalSource,
 } from './wallet.entity';
 
 export class CreateWithdrawalDto {
@@ -34,13 +34,13 @@ export class CreateWithdrawalDto {
   phoneNumber!: string;
 
   @ApiPropertyOptional({
-    enum: WITHDRAWAL_SOURCES,
+    enum: USER_WITHDRAWAL_SOURCES,
     default: 'main',
     description: 'main = income balance, token = shopping token balance',
   })
   @IsOptional()
-  @IsIn(WITHDRAWAL_SOURCES)
-  source?: WithdrawalSource;
+  @IsIn(USER_WITHDRAWAL_SOURCES)
+  source?: UserWithdrawalSource;
 }
 
 export class PayWithdrawalDto {

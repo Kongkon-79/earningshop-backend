@@ -42,6 +42,19 @@ export class CreateProductDto {
   @Min(0)
   discountPrice!: number;
 
+  @ApiPropertyOptional({
+    example: 520,
+    description: 'Cost price (ক্রয় মূল্য). Admin-only, never shown publicly.',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.trim() !== '' ? Number(value) : value,
+  )
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(10_000_000)
+  purchasePrice?: number;
+
   @ApiPropertyOptional({ example: 50, default: 0 })
   @Transform(({ value }) =>
     typeof value === 'string' && value.trim() !== '' ? Number(value) : value,

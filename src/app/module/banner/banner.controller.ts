@@ -77,11 +77,20 @@ export class BannerController {
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'sortBy', required: false })
   @ApiQuery({ name: 'sortOrder', required: false, enum: ['asc', 'desc'] })
+  @ApiQuery({ name: 'placement', required: false, enum: ['home', 'dashboard'] })
   @HttpCode(HttpStatus.OK)
   async getAllBanners(@Req() req: Request) {
     const filters = pick(req.query, ['searchTerm', 'heading', 'description']);
     const options = pick(req.query, ['limit', 'page', 'sortBy', 'sortOrder']);
-    const result = await this.bannerService.getAllBanners(filters, options);
+    const placement =
+      req.query.placement === 'home' || req.query.placement === 'dashboard'
+        ? req.query.placement
+        : undefined;
+    const result = await this.bannerService.getAllBanners(
+      filters,
+      options,
+      placement,
+    );
 
     return {
       message: 'Banners retrieved successfully',

@@ -21,6 +21,13 @@ export class Product {
   @Prop()
   discountPrice: number;
 
+  /**
+   * Cost price (ক্রয় মূল্য). Admin-only: hidden from every public query
+   * (select: false) and returned only by the admin product endpoints.
+   */
+  @Prop({ min: 0, select: false })
+  purchasePrice?: number;
+
   @Prop({ default: 0, min: 0 })
   rewardTokens?: number;
 

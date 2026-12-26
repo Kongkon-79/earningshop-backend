@@ -20,6 +20,7 @@ import {
 import { TaskSubmission } from './entities/task-submission.entity';
 import { WalletTransaction } from './entities/wallet-transaction.entity';
 import { IncomeEntry } from '../wallet/income-entry.entity';
+import { Withdrawal } from '../wallet/wallet.entity';
 import { IFilterParams } from 'src/app/helpers/pick';
 import { requirePermanentMember } from '../../helpers/membership';
 import {
@@ -36,7 +37,7 @@ import {
 } from './dto/submit-task.dto';
 
 const submissionFields =
-  'taskId userId taskTitle kind reward claimedAmount approvedAmount imageUrl walletAddress status note reviewedBy reviewedAt createdAt updatedAt __v';
+  'taskId userId taskTitle kind reward claimedAmount approvedAmount imageUrl walletAddress paymentMethod phoneNumber status note reviewedBy reviewedAt createdAt updatedAt __v';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -53,6 +54,8 @@ export class TaskSubmissionService implements OnModuleInit {
     private readonly walletTransactions: Model<WalletTransaction>,
     @InjectModel(IncomeEntry.name)
     private readonly incomes: Model<IncomeEntry>,
+    @InjectModel(Withdrawal.name)
+    private readonly withdrawals: Model<Withdrawal>,
     @InjectConnection() private readonly connection: Connection,
   ) {}
 
@@ -153,6 +156,9 @@ export class TaskSubmissionService implements OnModuleInit {
       throw new ConflictException('Task already submitted');
     }
 
+    // Permanent কাজ is paid straight to the member: ask how and where.
+    const payout = isPermanentWork ? this.workPayout(dto) : undefined;
+
     let reward = task.reward;
     let claimedAmount: number | undefined;
     if (isPermanentWork) {
@@ -187,6 +193,7 @@ export class TaskSubmissionService implements OnModuleInit {
         userId,
         reward,
         ...(claimedAmount !== undefined ? { claimedAmount } : {}),
+        ...(payout ?? {}),
         imageUrl: image.url,
         ...(dto?.walletAddress?.trim()
           ? { walletAddress: dto.walletAddress.trim().slice(0, 200) }
@@ -353,6 +360,31 @@ export class TaskSubmissionService implements OnModuleInit {
       // Permanent work withdraw credits user's "other balance" (other_work_income);
       // regular tasks credit task_reward.
       if (pending.kind === 'work') {
+        // The super admin pays it straight to the member's number when
+        // approving, so it is recorded as an already-paid withdrawal (no
+        // service charge) for both histories. Old submissions without a
+        // number are paid by hand.
+        if (submission.paymentMethod && submission.phoneNumber) {
+          await this.withdrawals.create(
+            [
+              {
+                userId: submission.userId,
+                amount: finalReward,
+                source: 'work',
+                serviceChargeRate: 0,
+                serviceCharge: 0,
+                netAmount: finalReward,
+                paymentMethod: submission.paymentMethod,
+                phoneNumber: submission.phoneNumber,
+                status: 'paid',
+                reviewedBy: adminId,
+                reviewedAt: new Date(),
+                note: `কাজ: ${submission.taskTitle}`,
+              },
+            ],
+            { session },
+          );
+        }
         await this.incomes.create(
           [
             {
@@ -406,6 +438,18 @@ export class TaskSubmissionService implements OnModuleInit {
     }
 
     return submission;
+  }
+
+  /** bKash/Nagad/Rocket + number a permanent কাজ withdraw is paid to. */
+  private workPayout(dto?: { paymentMethod?: string; phoneNumber?: string }) {
+    const paymentMethod = dto?.paymentMethod?.trim();
+    const phoneNumber = dto?.phoneNumber?.trim();
+    if (!paymentMethod || !phoneNumber) {
+      throw new BadRequestException(
+        'Choose bKash, Nagad or Rocket and give your account number',
+      );
+    }
+    return { paymentMethod, phoneNumber };
   }
 
   /** Takes one slot, or fails when the task is closed or full. */
@@ -491,6 +535,10 @@ export class TaskSubmissionService implements OnModuleInit {
             status: 'pending',
             imageUrl: url,
             reward,
+            // A corrected payout number can come with the new screenshot.
+            ...(isPermanentWork && dto?.paymentMethod && dto?.phoneNumber
+              ? this.workPayout(dto)
+              : {}),
             ...(claimedAmount !== undefined ? { claimedAmount } : {}),
             ...(dto?.note?.trim()
               ? { note: dto.note.trim().slice(0, 500) }

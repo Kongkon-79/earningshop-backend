@@ -31,6 +31,14 @@ export class TaskSubmission {
   @Prop()
   imageUrl?: string;
 
+  /** Permanent কাজ: how the member wants the money (bKash, Nagad, Rocket). */
+  @Prop({ trim: true })
+  paymentMethod?: string;
+
+  /** Permanent কাজ: the member's mobile account number for the payout. */
+  @Prop({ trim: true })
+  phoneNumber?: string;
+
   /** Optional wallet address / account / profile link the member used for the work. */
   @Prop({ trim: true, maxlength: 200 })
   walletAddress?: string;

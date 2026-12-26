@@ -47,6 +47,15 @@ export class UpdateSettingsDto {
   @Min(0)
   minWithdrawal?: number;
 
+  @ApiPropertyOptional({
+    example: 50,
+    description: 'Minimum token withdrawal BDT (admin or super admin)',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  tokenMinWithdrawal?: number;
+
   @ApiPropertyOptional({ example: 'জরুরি নোটিশ' })
   @IsOptional()
   @IsString()

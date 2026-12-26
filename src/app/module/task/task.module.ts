@@ -14,6 +14,7 @@ import {
   WalletTransactionSchema,
 } from './entities/wallet-transaction.entity';
 import { IncomeEntry, IncomeEntrySchema } from '../wallet/income-entry.entity';
+import { Withdrawal, WithdrawalSchema } from '../wallet/wallet.entity';
 import { TaskSubmissionController } from './task-submission.controller';
 import { TaskSubmissionService } from './task-submission.service';
 
@@ -26,6 +27,7 @@ import { TaskSubmissionService } from './task-submission.service';
       { name: TaskSubmission.name, schema: TaskSubmissionSchema },
       { name: WalletTransaction.name, schema: WalletTransactionSchema },
       { name: IncomeEntry.name, schema: IncomeEntrySchema },
+      { name: Withdrawal.name, schema: WithdrawalSchema },
     ]),
   ],
   controllers: [TaskSubmissionController, TaskController],

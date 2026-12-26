@@ -88,6 +88,48 @@ export class ProductController {
     };
   }
 
+  @Get('admin/list')
+  @ApiOperation({
+    summary: 'Admin: all products with ক্রয় মূল্য and profit breakdown',
+  })
+  @ApiBearerAuth('access-token')
+  @ApiQuery({ name: 'searchTerm', required: false })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'sortOrder', required: false })
+  @ApiQuery({ name: 'sortBy', required: false })
+  @UseGuards(AuthGuard('admin', 'superadmin'))
+  async getAdminProducts(@Req() req: Request) {
+    await this.permissions.requirePermission(req.user!.id, 'products.manage');
+    const filters = pick(req.query, [
+      'searchTerm',
+      'name',
+      'discription',
+      'catagory',
+      'status',
+    ]);
+    const options = pick(req.query, ['limit', 'page', 'sortOrder', 'sortBy']);
+    const result = await this.productService.getAdminProducts(filters, options);
+    return {
+      message: 'Products fetched successfully',
+      meta: result.meta,
+      data: result.data,
+    };
+  }
+
+  @Get('admin/:id')
+  @ApiOperation({
+    summary: 'Admin: one product with ক্রয় মূল্য and profit breakdown',
+  })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin', 'superadmin'))
+  async getAdminProduct(@Req() req: Request, @Param('id') id: string) {
+    await this.permissions.requirePermission(req.user!.id, 'products.manage');
+    const result = await this.productService.getAdminProduct(id);
+    return { message: 'Product fetched successfully', data: result };
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get a product' })
   async getSingleProduct(@Param('id') id: string) {

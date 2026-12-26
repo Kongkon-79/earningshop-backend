@@ -46,7 +46,8 @@ export class SettingsController {
   async update(@Req() req: Request, @Body() dto: UpdateSettingsDto) {
     await this.permissions.requirePermission(req.user!.id, 'settings.manage');
     // Charge / reward percentages are super-admin only; admins with
-    // settings.manage can still edit the notice board and min withdrawal.
+    // settings.manage can still edit the notice board and min withdrawal
+    // (income and token minimums).
     // Payment receiving numbers are super-admin only too.
     const rateFields = [
       dto.serviceChargeRate,
