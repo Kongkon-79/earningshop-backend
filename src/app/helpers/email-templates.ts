@@ -14,7 +14,7 @@ const escapeHtml = (value: string | number) =>
     return entities[character];
   });
 
-const brand = 'EarningShop Limited';
+const brand = 'Earningshopltd';
 const logoUrl = new URL('/assets/images/logo.png', config.frontendUrl).toString();
 
 function layout({
@@ -88,9 +88,9 @@ export function adminCredentialsEmail({
   loginUrl: string;
 }): EmailContent {
   const html = layout({
-    preheader: 'আপনার EarningShop admin অ্যাকাউন্ট তৈরি হয়েছে',
+    preheader: 'আপনার Earningshopltd admin অ্যাকাউন্ট তৈরি হয়েছে',
     title: 'আপনার admin অ্যাকাউন্ট প্রস্তুত',
-    intro: fullName + ', আপনাকে EarningShop admin হিসেবে যুক্ত করা হয়েছে। নিচের তথ্য দিয়ে admin dashboard-এ লগইন করুন।',
+    intro: fullName + ', আপনাকে Earningshopltd admin হিসেবে যুক্ত করা হয়েছে। নিচের তথ্য দিয়ে admin dashboard-এ লগইন করুন।',
     content:
       '<div style="padding:18px 20px;border:1px solid #dce8e4;border-radius:14px;background:#f7faf8;"><p style="margin:0 0 7px;color:#71817f;font-size:13px;">লগইন ইমেইল</p><p style="margin:0 0 18px;color:#132b2a;font-size:16px;font-weight:700;overflow-wrap:anywhere;">' +
       escapeHtml(email) +
@@ -103,7 +103,7 @@ export function adminCredentialsEmail({
   return {
     html,
     text:
-      'আপনার EarningShop admin অ্যাকাউন্ট তৈরি হয়েছে.\nইমেইল: ' +
+      'আপনার Earningshopltd admin অ্যাকাউন্ট তৈরি হয়েছে.\nইমেইল: ' +
       email +
       '\nঅস্থায়ী পাসওয়ার্ড: ' +
       password +

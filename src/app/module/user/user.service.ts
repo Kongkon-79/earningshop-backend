@@ -115,7 +115,7 @@ export class UserService {
     try {
       await sendMailer(
         normalizedEmail,
-        'আপনার EarningShop admin অ্যাকাউন্ট',
+        'আপনার Earningshopltd admin অ্যাকাউন্ট',
         emailContent.html,
         emailContent.text,
       );

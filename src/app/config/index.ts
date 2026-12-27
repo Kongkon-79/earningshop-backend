@@ -44,7 +44,7 @@ export default {
     from: process.env.EMAIL_FROM,
     to: process.env.EMAIL_TO,
     admin: process.env.ADMIN_EMAIL,
-    senderName: process.env.EMAIL_SENDER_NAME || 'EarningShop Limited',
+    senderName: process.env.EMAIL_SENDER_NAME || 'Earningshopltd',
   },
   stripe: {
     publicKey: process.env.STRIPE_PUBLISHABLE_KEY,
