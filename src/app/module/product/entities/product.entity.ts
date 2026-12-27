@@ -45,6 +45,13 @@ export class Product {
   @Prop({ default: 0, min: 0 })
   resellCommission?: number;
 
+  /**
+   * Optional: commission as a % of the selling price. When above 0 the
+   * server recalculates resellCommission (৳) from it on every save.
+   */
+  @Prop({ default: 0, min: 0, max: 100 })
+  resellCommissionPercent?: number;
+
   @Prop({ default: [] })
   image: string[];
 

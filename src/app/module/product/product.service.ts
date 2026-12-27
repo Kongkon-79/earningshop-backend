@@ -11,6 +11,28 @@ import buildWhereConditions from 'src/app/helpers/buildWhereConditions';
 import { SettingsService } from '../settings/settings.service';
 import { productProfit } from './product-profit';
 
+const round2 = (value: number) => Math.round(value * 100) / 100;
+const finiteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+/** If a % commission is set, turn it into the ৳ amount for the selling price. */
+function applyResellPercent(
+  payload: Partial<CreateProductDto>,
+  existing?: Partial<Product> | null,
+) {
+  const percent =
+    payload.resellCommissionPercent ?? existing?.resellCommissionPercent;
+  if (!finiteNumber(percent) || percent <= 0) return;
+  const salePrice = [
+    payload.discountPrice,
+    existing?.discountPrice,
+    payload.orginalPrice,
+    existing?.orginalPrice,
+  ].find((price) => finiteNumber(price) && price > 0);
+  if (salePrice === undefined) return;
+  payload.resellCommission = round2((salePrice * percent) / 100);
+}
+
 @Injectable()
 export class ProductService {
   constructor(
@@ -36,6 +58,7 @@ export class ProductService {
       );
       payload.image = images.map(({ url }) => url);
     }
+    applyResellPercent(payload);
 
     const result = await this.productModel.create({
       ...payload,
@@ -136,6 +159,7 @@ export class ProductService {
       );
       payload.image = images.map(({ url }) => url);
     }
+    applyResellPercent(payload, existingProduct);
 
     const result = await this.productModel.findByIdAndUpdate(id, payload, {
       new: true,

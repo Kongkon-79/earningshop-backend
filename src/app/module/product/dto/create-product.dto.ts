@@ -90,6 +90,21 @@ export class CreateProductDto {
   resellCommission?: number;
 
   @ApiPropertyOptional({
+    example: 5,
+    default: 0,
+    description:
+      'Reselling commission as % of selling price. Above 0 it overrides the fixed amount.',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.trim() !== '' ? Number(value) : value,
+  )
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  resellCommissionPercent?: number;
+
+  @ApiPropertyOptional({
     type: 'array',
     items: { type: 'string', format: 'binary' },
   })
