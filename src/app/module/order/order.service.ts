@@ -50,6 +50,7 @@ export class OrderService {
       checkoutId,
       deliveryZone,
       walletAmount,
+      note,
       ...customer
     } = dto;
     const usesTokens = paymentMethod === 'token';
@@ -139,6 +140,7 @@ export class OrderService {
     const grandTotal = round2(totalPrice + deliveryCharge);
     const order = {
       ...customer,
+      ...(note?.trim() ? { note: note.trim() } : {}),
       userId: userId ?? null,
       items: orderItems,
       totalPrice: grandTotal,

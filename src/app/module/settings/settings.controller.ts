@@ -53,6 +53,7 @@ export class SettingsController {
       dto.serviceChargeRate,
       dto.tokenWithdrawChargeRate,
       dto.purchaseRewardRate,
+      dto.resellCommissionRate,
       dto.bkashNumber,
       dto.nagadNumber,
       dto.rocketNumber,

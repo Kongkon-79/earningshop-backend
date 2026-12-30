@@ -8,6 +8,7 @@ export type PlatformSettings = {
   serviceChargeRate: number;
   tokenWithdrawChargeRate: number;
   purchaseRewardRate: number;
+  resellCommissionRate: number;
   minWithdrawal: number;
   tokenMinWithdrawal: number;
   noticeTitle: string;
@@ -24,6 +25,7 @@ const DEFAULTS: PlatformSettings = {
   serviceChargeRate: 7,
   tokenWithdrawChargeRate: 7,
   purchaseRewardRate: 2,
+  resellCommissionRate: 30,
   minWithdrawal: 0,
   tokenMinWithdrawal: 50,
   noticeTitle: '',
@@ -51,6 +53,8 @@ export class SettingsService {
         doc?.tokenWithdrawChargeRate ?? DEFAULTS.tokenWithdrawChargeRate,
       purchaseRewardRate:
         doc?.purchaseRewardRate ?? DEFAULTS.purchaseRewardRate,
+      resellCommissionRate:
+        doc?.resellCommissionRate ?? DEFAULTS.resellCommissionRate,
       minWithdrawal: doc?.minWithdrawal ?? DEFAULTS.minWithdrawal,
       tokenMinWithdrawal:
         doc?.tokenMinWithdrawal ?? DEFAULTS.tokenMinWithdrawal,
@@ -93,6 +97,7 @@ export class SettingsService {
       serviceChargeRate: s.serviceChargeRate,
       tokenWithdrawChargeRate: s.tokenWithdrawChargeRate,
       purchaseRewardRate: s.purchaseRewardRate,
+      resellCommissionRate: s.resellCommissionRate,
       minWithdrawal: s.minWithdrawal,
       tokenMinWithdrawal: s.tokenMinWithdrawal,
       paymentNumbers: await this.paymentNumbers(),

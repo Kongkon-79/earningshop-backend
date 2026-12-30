@@ -80,20 +80,11 @@ export class CreateProductDto {
   @IsString()
   productCode?: string;
 
-  @ApiPropertyOptional({ example: 40, default: 0 })
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.trim() !== '' ? Number(value) : value,
-  )
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  resellCommission?: number;
-
   @ApiPropertyOptional({
-    example: 5,
+    example: 40,
     default: 0,
     description:
-      'Reselling commission as % of selling price. Above 0 it overrides the fixed amount.',
+      'Fixed reselling commission ৳ per piece. 0 = settings % of profit.',
   })
   @Transform(({ value }) =>
     typeof value === 'string' && value.trim() !== '' ? Number(value) : value,
@@ -101,8 +92,7 @@ export class CreateProductDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
-  @Max(100)
-  resellCommissionPercent?: number;
+  resellCommission?: number;
 
   @ApiPropertyOptional({
     type: 'array',

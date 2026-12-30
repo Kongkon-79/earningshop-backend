@@ -16,6 +16,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  MaxLength,
   Max,
   Min,
   ValidateNested,
@@ -67,6 +68,15 @@ export class CreateOrderDto {
   @IsString()
   @IsNotEmpty()
   deliveryAddress!: string;
+
+  @ApiPropertyOptional({
+    example: 'সাইজ: L, রঙ: কালো',
+    description: 'Optional customer note (size, colour, etc.)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 
   @ApiProperty({
     enum: DELIVERY_ZONES,

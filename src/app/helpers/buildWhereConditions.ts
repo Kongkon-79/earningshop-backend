@@ -9,10 +9,13 @@ const buildWhereConditions = (
   const andConditions: any[] = [];
 
   if (searchTerm && searchAbleFields.length > 0) {
+    const pattern = String(searchTerm)
+      .trim()
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     andConditions.push({
       $or: searchAbleFields.map((field) => ({
         [field]: {
-          $regex: searchTerm,
+          $regex: pattern,
           $options: 'i',
         },
       })),

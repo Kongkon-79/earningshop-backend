@@ -41,6 +41,17 @@ export class UpdateSettingsDto {
   @Max(100)
   purchaseRewardRate?: number;
 
+  @ApiPropertyOptional({
+    example: 30,
+    description:
+      'Reselling commission % of product profit (used when a product has no fixed commission)',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  resellCommissionRate?: number;
+
   @ApiPropertyOptional({ example: 50, description: 'Minimum withdrawal BDT' })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })

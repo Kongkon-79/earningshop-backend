@@ -23,6 +23,11 @@ export class AppSetting {
   @Prop({ default: 2, min: 0, max: 100 })
   purchaseRewardRate!: number;
 
+  /** % of a product's profit (sale − purchase) paid as reselling commission
+   * when the product has no fixed ৳ commission. */
+  @Prop({ default: 30, min: 0, max: 100 })
+  resellCommissionRate!: number;
+
   /** Minimum withdrawal amount in BDT. */
   @Prop({ default: 0, min: 0 })
   minWithdrawal!: number;

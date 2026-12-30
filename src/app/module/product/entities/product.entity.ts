@@ -41,16 +41,12 @@ export class Product {
   @Prop({ trim: true, uppercase: true, index: true })
   productCode?: string;
 
-  /** Suggested reselling income per unit (admin can change on approval). */
+  /**
+   * Fixed reselling income per unit (৳). 0 means the settings
+   * resellCommissionRate % of the profit (sale − purchase) is used.
+   */
   @Prop({ default: 0, min: 0 })
   resellCommission?: number;
-
-  /**
-   * Optional: commission as a % of the selling price. When above 0 the
-   * server recalculates resellCommission (৳) from it on every save.
-   */
-  @Prop({ default: 0, min: 0, max: 100 })
-  resellCommissionPercent?: number;
 
   @Prop({ default: [] })
   image: string[];

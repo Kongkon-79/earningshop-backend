@@ -86,6 +86,10 @@ export class Order {
   @Prop({ required: true })
   deliveryAddress!: string;
 
+  /** Customer note, e.g. size or colour. */
+  @Prop({ trim: true, maxlength: 500 })
+  note?: string;
+
   @Prop({ type: String, enum: ORDER_PAYMENT_METHODS, required: true })
   paymentMethod!: OrderPaymentMethod;
 

@@ -9,28 +9,24 @@ import { IFilterParams } from 'src/app/helpers/pick';
 import paginationHelper, { IOptions } from 'src/app/helpers/pagenation';
 import buildWhereConditions from 'src/app/helpers/buildWhereConditions';
 import { SettingsService } from '../settings/settings.service';
-import { productProfit } from './product-profit';
+import { effectiveResellCommission, productProfit } from './product-profit';
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
-const finiteNumber = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value);
+const SEARCH_FIELDS = ['name', 'productCode', 'discription', 'catagory'];
 
-/** If a % commission is set, turn it into the ৳ amount for the selling price. */
-function applyResellPercent(
-  payload: Partial<CreateProductDto>,
-  existing?: Partial<Product> | null,
+/**
+ * Public view of a product: hides the ক্রয় মূল্য and shows the reselling
+ * commission members actually earn (fixed ৳, else settings % of profit).
+ */
+function publicProduct<T extends Partial<Product>>(
+  product: T,
+  resellCommissionRate: number,
 ) {
-  const percent =
-    payload.resellCommissionPercent ?? existing?.resellCommissionPercent;
-  if (!finiteNumber(percent) || percent <= 0) return;
-  const salePrice = [
-    payload.discountPrice,
-    existing?.discountPrice,
-    payload.orginalPrice,
-    existing?.orginalPrice,
-  ].find((price) => finiteNumber(price) && price > 0);
-  if (salePrice === undefined) return;
-  payload.resellCommission = round2((salePrice * percent) / 100);
+  const { purchasePrice: _hidden, ...rest } = product;
+  void _hidden;
+  return {
+    ...rest,
+    resellCommission: effectiveResellCommission(product, resellCommissionRate),
+  };
 }
 
 @Injectable()
@@ -58,7 +54,6 @@ export class ProductService {
       );
       payload.image = images.map(({ url }) => url);
     }
-    applyResellPercent(payload);
 
     const result = await this.productModel.create({
       ...payload,
@@ -70,36 +65,33 @@ export class ProductService {
 
   async getAllProduct(params: IFilterParams, options: IOptions) {
     const { page, limit, skip, sortBy, sortOrder } = paginationHelper(options);
-    const whereCondication = buildWhereConditions(params, [
-      'name',
-      'discription',
-      'catagory',
-      'status',
-    ]);
+    const whereCondication = buildWhereConditions(params, SEARCH_FIELDS);
 
-    const result = await this.productModel
-      .find(whereCondication)
-      .skip(skip)
-      .limit(limit)
-      .sort({ [sortBy]: sortOrder });
-    const total = await this.productModel.countDocuments(whereCondication);
+    const [products, total, { resellCommissionRate }] = await Promise.all([
+      this.productModel
+        .find(whereCondication)
+        .select('+purchasePrice')
+        .skip(skip)
+        .limit(limit)
+        .sort({ [sortBy]: sortOrder })
+        .lean(),
+      this.productModel.countDocuments(whereCondication),
+      this.settings.get(),
+    ]);
     return {
       meta: { page, limit, total },
-      data: result,
+      data: products.map((product) =>
+        publicProduct(product, resellCommissionRate),
+      ),
     };
   }
 
   /** Admin list: includes the hidden ক্রয় মূল্য and the profit breakdown. */
   async getAdminProducts(params: IFilterParams, options: IOptions) {
     const { page, limit, skip, sortBy, sortOrder } = paginationHelper(options);
-    const whereCondication = buildWhereConditions(params, [
-      'name',
-      'discription',
-      'catagory',
-      'status',
-    ]);
+    const whereCondication = buildWhereConditions(params, SEARCH_FIELDS);
 
-    const [products, total, { purchaseRewardRate }] = await Promise.all([
+    const [products, total, settings] = await Promise.all([
       this.productModel
         .find(whereCondication)
         .select('+purchasePrice')
@@ -111,36 +103,45 @@ export class ProductService {
       this.settings.get(),
     ]);
 
+    const { purchaseRewardRate, resellCommissionRate } = settings;
     return {
-      meta: { page, limit, total, purchaseRewardRate },
+      meta: { page, limit, total, purchaseRewardRate, resellCommissionRate },
       data: products.map((product) => ({
         ...product,
-        profit: productProfit(product, purchaseRewardRate),
+        profit: productProfit(
+          product,
+          purchaseRewardRate,
+          resellCommissionRate,
+        ),
       })),
     };
   }
 
   /** Admin detail: includes the hidden ক্রয় মূল্য and the profit breakdown. */
   async getAdminProduct(id: string) {
-    const [product, { purchaseRewardRate }] = await Promise.all([
-      this.productModel.findById(id).select('+purchasePrice').lean(),
-      this.settings.get(),
-    ]);
+    const [product, { purchaseRewardRate, resellCommissionRate }] =
+      await Promise.all([
+        this.productModel.findById(id).select('+purchasePrice').lean(),
+        this.settings.get(),
+      ]);
     if (!product) {
       throw new NotFoundException('Product is not found');
     }
     return {
       ...product,
-      profit: productProfit(product, purchaseRewardRate),
+      profit: productProfit(product, purchaseRewardRate, resellCommissionRate),
     };
   }
 
   async getSingleProduct(id: string) {
-    const result = await this.productModel.findById(id);
+    const [result, { resellCommissionRate }] = await Promise.all([
+      this.productModel.findById(id).select('+purchasePrice').lean(),
+      this.settings.get(),
+    ]);
     if (!result) {
       throw new NotFoundException('Product is not found');
     }
-    return result;
+    return publicProduct(result, resellCommissionRate);
   }
 
   async updateProduct(
@@ -159,7 +160,6 @@ export class ProductService {
       );
       payload.image = images.map(({ url }) => url);
     }
-    applyResellPercent(payload, existingProduct);
 
     const result = await this.productModel.findByIdAndUpdate(id, payload, {
       new: true,

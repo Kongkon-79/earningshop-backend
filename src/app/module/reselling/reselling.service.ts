@@ -11,6 +11,8 @@ import { fileUpload } from '../../helpers/fileUploder';
 import { requirePermanentMember } from '../../helpers/membership';
 import paginationHelper, { IOptions } from '../../helpers/pagenation';
 import { Product } from '../product/entities/product.entity';
+import { effectiveResellCommission } from '../product/product-profit';
+import { SettingsService } from '../settings/settings.service';
 import { User } from '../user/entities/user.entity';
 import { IncomeEntry } from '../wallet/income-entry.entity';
 import {
@@ -30,6 +32,7 @@ export class ResellingService {
     @InjectModel(IncomeEntry.name)
     private readonly incomes: Model<IncomeEntry>,
     @InjectConnection() private readonly connection: Connection,
+    private readonly settings: SettingsService,
   ) {}
 
   private async findProduct(code: string) {
@@ -40,7 +43,7 @@ export class ResellingService {
           ? { _id: trimmed }
           : { productCode: trimmed.toUpperCase() },
       )
-      .select('name productCode resellCommission')
+      .select('name productCode')
       .lean();
     return product;
   }
@@ -92,16 +95,40 @@ export class ResellingService {
       ...(userId ? { userId: new Types.ObjectId(userId) } : {}),
     };
     const { page, limit, skip } = paginationHelper(options);
-    const [data, total] = await Promise.all([
+    const [rows, total, { resellCommissionRate }] = await Promise.all([
       this.submissions
         .find(filter)
         .populate('userId', 'fullName email phoneNumber')
-        .populate('productId', 'name productCode resellCommission')
+        .populate(
+          'productId',
+          'name productCode resellCommission discountPrice orginalPrice +purchasePrice',
+        )
         .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       this.submissions.countDocuments(filter),
+      this.settings.get(),
     ]);
+    // Suggested commission per piece: fixed ৳, else settings % of profit.
+    const data = rows.map((row) => {
+      const product = row.productId as unknown as
+        | (Partial<Product> & { _id: Types.ObjectId })
+        | null;
+      if (!product || !('name' in product)) return row;
+      return {
+        ...row,
+        productId: {
+          _id: product._id,
+          name: product.name,
+          productCode: product.productCode,
+          resellCommission: effectiveResellCommission(
+            product,
+            resellCommissionRate,
+          ),
+        },
+      };
+    });
     return { data, meta: { total, page, limit } };
   }
 
