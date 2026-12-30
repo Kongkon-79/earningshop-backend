@@ -357,6 +357,18 @@ export class UserController {
     };
   }
 
+  @Patch(':id/make-admin')
+  @ApiOperation({
+    summary: 'Turn an existing active member into an admin (superadmin only)',
+  })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('superadmin'))
+  @HttpCode(HttpStatus.OK)
+  async promoteToAdmin(@Req() req: Request, @Param('id') id: string) {
+    const result = await this.userService.promoteToAdmin(id, req.user!.id);
+    return { message: 'User is now an admin', data: result };
+  }
+
   @Patch(':id/sub-admin')
   @ApiOperation({ summary: 'Make / remove a user as sub-admin (admin)' })
   @ApiBearerAuth('access-token')

@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import * as bcrypt from 'bcrypt';
-import { Model, mongo } from 'mongoose';
+import { isValidObjectId, Model, mongo } from 'mongoose';
 import { randomBytes } from 'node:crypto';
 import config from 'src/app/config';
 import buildWhereConditions from 'src/app/helpers/buildWhereConditions';
@@ -225,6 +225,39 @@ export class UserService {
         ),
     );
     return { ...result.toObject(), isPermanentMember };
+  }
+
+  /**
+   * Superadmin turns an existing active member into an admin. The member
+   * keeps their email and password and can then log in to the dashboard.
+   */
+  async promoteToAdmin(id: string, actorId: string) {
+    const actor = await this.userModel.exists({
+      _id: actorId,
+      role: 'superadmin',
+      status: 'active',
+    });
+    if (!actor)
+      throw new ForbiddenException('Active superadmin account required');
+    if (!isValidObjectId(id)) throw new HttpException('User not found', 404);
+
+    const user = await this.userModel.findOneAndUpdate(
+      { _id: id, role: 'user', status: 'active' },
+      { $set: { role: 'admin', isSubAdmin: false } },
+      { new: true },
+    );
+    if (!user) {
+      const exists = await this.userModel.exists({ _id: id });
+      if (!exists) throw new HttpException('User not found', 404);
+      throw new ConflictException('Only an active member can be made admin');
+    }
+    return {
+      _id: user._id,
+      fullName: user.fullName,
+      email: user.email,
+      role: user.role,
+      status: user.status,
+    };
   }
 
   async setSubAdmin(id: string, isSubAdmin: boolean) {
